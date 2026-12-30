@@ -18,6 +18,7 @@ from slo import HOUR, iso, ts
 REPO = "jordecoder/internsearch"
 MONITOR = "job-monitor.yml"
 PAGES = "303604082"  # GitHub's built-in "pages-build-deployment" workflow in this repo
+TIMER_TITLE = "Timed run"  # run-name in job-monitor.yml for runs started by the outside timer
 BOT = "github-actions[bot]"
 BASELINE_END = ts("2026-12-30T07:17:00Z")
 OVERLAP = 24 * HOUR  # re-read the last day so runs that were in progress get completed
@@ -122,7 +123,8 @@ def sync(gh: GitHub, history: dict, now: float) -> dict:
             continue
         done = r["status"] == "completed"
         runs[str(r["id"])] = {
-            "event": r["event"], "conclusion": r["conclusion"], "created_at": ts(r["created_at"]),
+            "event": "timer" if r["display_title"] == TIMER_TITLE else r["event"],
+            "conclusion": r["conclusion"], "created_at": ts(r["created_at"]),
             "ended_at": _finished(gh, r, HOUR / 2) if done else None, "commit": "",
         }
     for c in gh.commits(since):

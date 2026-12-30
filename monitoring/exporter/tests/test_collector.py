@@ -30,8 +30,8 @@ class FakeGitHub:
         return next(ts(c["commit"]["committer"]["date"]) for c in self._commits if c["sha"] == sha) - 5
 
 
-def api_run(id, start, end, event="schedule", status="completed", conclusion="success"):
-    return {"id": id, "event": event, "status": status, "conclusion": conclusion, "created_at": iso(start), "updated_at": iso(end)}
+def api_run(id, start, end, event="schedule", status="completed", conclusion="success", title="Singapore Internship Job Monitor"):
+    return {"id": id, "display_title": title, "event": event, "status": status, "conclusion": conclusion, "created_at": iso(start), "updated_at": iso(end)}
 
 
 def api_commit(sha, at, author=collector.BOT):
@@ -56,6 +56,17 @@ def test_overlapping_run_that_published_nothing_gets_no_commit():
     gh = FakeGitHub([api_run(1, T0, T0 + 1050), api_run(2, T0 + 300, T0 + 1700)], [api_commit("aaa", T0 + 1040)])
     h = collector.sync(gh, empty(), T0 + HOUR)
     assert (h["runs"]["1"]["commit"], h["runs"]["2"]["commit"]) == ("aaa", "")
+
+
+def test_timer_runs_are_told_apart_from_manual_ones():
+    gh = FakeGitHub([api_run(1, T0, T0 + 900, "workflow_dispatch", title=collector.TIMER_TITLE), api_run(2, T0, T0 + 900, "workflow_dispatch")])
+    h = collector.sync(gh, empty(), T0 + HOUR)
+    assert (h["runs"]["1"]["event"], h["runs"]["2"]["event"]) == ("timer", "workflow_dispatch")
+
+
+def test_timer_title_matches_the_workflow():
+    workflow = (collector.Path(__file__).resolve().parents[3] / ".github/workflows/job-monitor.yml").read_text(encoding="utf-8")
+    assert f"run-name: ${{{{ inputs.from_timer && '{collector.TIMER_TITLE}' ||" in workflow
 
 
 def test_a_persons_commit_is_not_credited_to_a_run():

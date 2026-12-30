@@ -43,10 +43,9 @@ All three SLOs use a rolling 30-day window. All times are UTC.
 - A slot that never ran is a failure, even though GitHub keeps no record of it.
 - Slots follow the cron that was live at the time: every 3 hours until
   2026-11-07 08:44, then hourly at minute 17.
-- An automatic run is one started by the `schedule` event, or by
-  `repository_dispatch`, which is reserved for an external scheduler. Manual runs
-  and runs started by the ReadyTalent extension use `workflow_dispatch` and do
-  not count.
+- An automatic run is one started by GitHub's cron or by the outside timer, whose
+  runs are titled "Timed run". Runs started by a person or by the ReadyTalent
+  extension do not count.
 - GitHub does not report which slot a delayed run belonged to. A run is credited
   to the slot it started in.
 
@@ -138,6 +137,10 @@ The rules were replayed over the backfilled data:
 
 Prometheus evaluates the alerts and reads GitHub's API, so they don't depend on
 GitHub's scheduler. They do need the computer running them to be on.
+
+A dead man's switch covers the rest: the workflow pings an outside service after
+each publish, and that service sends an alert when no ping arrives for 3 hours. See
+[monitoring/README.md](../monitoring/README.md#dead-mans-switch).
 
 ## When the budget is spent
 
