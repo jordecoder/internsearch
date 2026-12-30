@@ -77,8 +77,9 @@ ones.
 
 ## Why these targets
 
-- **Run success, 98%.** Every full 30-day window so far met it (lowest 98.9%). At the current
-  volume of about 92 runs in 30 days, one failure would already miss 99%.
+- **Run success, 98%.** Every full 30-day window so far met it (lowest 98.9%). At
+  the current volume of about 92 runs in 30 days, one failure would already miss
+  99%.
 - **Schedule coverage, 90%.** One missed hour does not make the data stale, so
   this can be looser than freshness. In a simulation with 10% of hours missed at
   random, the data was still fresh 98.8% of the time. Real misses come in
@@ -88,6 +89,55 @@ ones.
   enough. It is a demanding target: since the first full window on 28 July, only
   the 30-day windows ending in a 12-hour stretch on 26 August 2026 met it. Meeting
   it again depends on fixing the missed schedules.
+
+## Alerts
+
+**Burn rate** is how fast the error budget is being spent. At 1x, the budget lasts
+exactly 30 days. At 6x, it lasts 5 days.
+
+| Alert | Fires when | Budget used by then | Meaning |
+|---|---|---|---|
+| Fast burn | 6x or more over the last 6 hours, and still 6x over the last hour | 5% | Something broke. Check now. |
+| Slow burn | 1x or more over the last 3 days, and still 1x over the last 6 hours | 10% | A steady leak. Look within a day or two. |
+
+The long window shows the problem is real. The short window shows it is still
+happening, so an alert doesn't fire for something that has already recovered.
+
+### Why not the usual windows
+
+A common fast alert is 14.4x over 1 hour, checked against the last 5 minutes. It
+is made for services with many requests a second. This job runs about once an hour,
+so it doesn't work here:
+
+- **It could never fire for coverage.** With a 90% target, missing every hour is a
+  10x burn, which is the highest possible value.
+- **One hour holds one slot.** A single late run would look like a 100% failure.
+  Six hours holds six slots, so the fast alert needs four of them to be missed.
+- **Five minutes usually holds no runs at all.** The short windows are 1 hour and
+  6 hours, so there is something to measure.
+
+Two more rules keep the messages useful:
+
+- **Run success needs at least two bad runs.** One failure out of six is already an
+  8x burn.
+- **Alerts hold for 3 hours (fast) or 6 hours (slow) after clearing.** Otherwise
+  each run that does start would clear the alert and the next gap would send it
+  again. Replayed over 8 November to 29 December, this cuts new fast alerts from
+  6.2 a day to 0.1.
+
+### Tested against history
+
+The rules were replayed over the backfilled data:
+
+- **8 to 25 August, when schedules worked:** no fast alerts and one slow alert, on
+  9 August, caused by an outage on 6 August still being in the 3-day window.
+- **26 August, when schedules dropped off:** the fast freshness alert would have
+  fired at 00:30 on 27 August, just under 4 hours after the last publish.
+
+### What the alerts depend on
+
+Prometheus evaluates the alerts and reads GitHub's API, so they don't depend on
+GitHub's scheduler. They do need the computer running them to be on.
 
 ## When the budget is spent
 

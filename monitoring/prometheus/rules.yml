@@ -1,0 +1,47 @@
+# Burn rate = how fast the error budget is being spent. 1x uses exactly the
+# 30-day budget in 30 days. Windows and thresholds are explained in docs/slo.md.
+groups:
+  - name: slo
+    rules:
+      - record: slo:burn_rate
+        expr: >
+          (1 - internsearch_slo_good_events / internsearch_slo_valid_events)
+          / on(slo) group_left() (1 - internsearch_slo_objective_ratio)
+
+      - record: slo:bad_events
+        expr: internsearch_slo_valid_events - internsearch_slo_good_events
+
+      - alert: SLOFastBurn
+        expr: >
+          slo:burn_rate{window="6h"} >= 6
+          and on(slo) slo:burn_rate{window="1h"} >= 6
+          unless on(slo) slo:bad_events{slo="run_success", window="6h"} < 2
+        keep_firing_for: 3h   # one covered hour clears the 1h window, so hold to avoid repeat messages
+        labels:
+          severity: fast
+        annotations:
+          summary: "{{ $labels.slo }} is spending its error budget {{ $value | printf \"%.1f\" }}x too fast (last 6 hours)"
+          action: "Check now: https://github.com/jordecoder/internsearch/actions/workflows/job-monitor.yml"
+
+      - alert: SLOSlowBurn
+        expr: >
+          slo:burn_rate{window="3d"} >= 1
+          and on(slo) slo:burn_rate{window="6h"} >= 1
+          unless on(slo) slo:bad_events{slo="run_success", window="3d"} < 2
+        keep_firing_for: 6h
+        labels:
+          severity: slow
+        annotations:
+          summary: "{{ $labels.slo }} will miss its 30-day target at this rate: {{ $value | printf \"%.1f\" }}x burn over 3 days"
+          action: "Look into it in the next day or two."
+
+      # The SLO metrics disappear when GitHub can't be read. Without this alert,
+      # that would look the same as everything being fine.
+      - alert: SLOMonitoringBlind
+        expr: absent(internsearch_slo_valid_events{slo="data_freshness", window="30d"})
+        for: 15m
+        labels:
+          severity: fast
+        annotations:
+          summary: "The SLO exporter has no current data, so SLO alerts can't fire"
+          action: "Run: docker compose logs exporter"

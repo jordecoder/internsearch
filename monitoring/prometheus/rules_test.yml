@@ -1,0 +1,96 @@
+# Run: promtool test rules rules_test.yml
+rule_files: [rules.yml]
+evaluation_interval: 5m
+
+# Each test gives the good and valid counts per window, as the exporter reports them.
+tests:
+  - name: scheduler stops - 4 of the last 6 hours missed
+    input_series:
+      - {series: 'internsearch_slo_objective_ratio{slo="schedule_coverage"}', values: "0.9x200"}
+      - {series: 'internsearch_slo_objective_ratio{slo="data_freshness"}', values: "0.95x200"}
+      - {series: 'internsearch_slo_objective_ratio{slo="run_success"}', values: "0.98x200"}
+      - {series: 'internsearch_slo_good_events{slo="schedule_coverage",window="1h"}', values: "0x12 1x100"}
+      - {series: 'internsearch_slo_valid_events{slo="schedule_coverage",window="1h"}', values: "1x200"}
+      - {series: 'internsearch_slo_good_events{slo="schedule_coverage",window="6h"}', values: "2x12 3x100"}
+      - {series: 'internsearch_slo_valid_events{slo="schedule_coverage",window="6h"}', values: "6x200"}
+      - {series: 'internsearch_slo_valid_events{slo="data_freshness",window="30d"}', values: "1x200"}
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SLOFastBurn
+        exp_alerts:
+          - exp_labels: {severity: fast, slo: schedule_coverage, window: 6h}
+            exp_annotations:
+              summary: "schedule_coverage is spending its error budget 6.7x too fast (last 6 hours)"
+              action: "Check now: https://github.com/jordecoder/internsearch/actions/workflows/job-monitor.yml"
+      # Covered again after 1h: held for 3 hours, then cleared.
+      - {eval_time: 3h, alertname: SLOFastBurn, exp_alerts: [{exp_labels: {severity: fast, slo: schedule_coverage, window: 6h}, exp_annotations: {summary: "schedule_coverage is spending its error budget 6.7x too fast (last 6 hours)", action: "Check now: https://github.com/jordecoder/internsearch/actions/workflows/job-monitor.yml"}}]}
+      - {eval_time: 5h, alertname: SLOFastBurn, exp_alerts: []}
+
+  - name: one missed hour is not worth a message
+    input_series:
+      - {series: 'internsearch_slo_objective_ratio{slo="schedule_coverage"}', values: "0.9x20"}
+      - {series: 'internsearch_slo_good_events{slo="schedule_coverage",window="1h"}', values: "0x20"}
+      - {series: 'internsearch_slo_valid_events{slo="schedule_coverage",window="1h"}', values: "1x20"}
+      - {series: 'internsearch_slo_good_events{slo="schedule_coverage",window="6h"}', values: "5x20"}
+      - {series: 'internsearch_slo_valid_events{slo="schedule_coverage",window="6h"}', values: "6x20"}
+      - {series: 'internsearch_slo_good_events{slo="schedule_coverage",window="3d"}', values: "71x20"}
+      - {series: 'internsearch_slo_valid_events{slo="schedule_coverage",window="3d"}', values: "72x20"}
+    alert_rule_test:
+      - {eval_time: 1h, alertname: SLOFastBurn, exp_alerts: []}
+      - {eval_time: 1h, alertname: SLOSlowBurn, exp_alerts: []}
+
+  - name: slow leak - 8 of 72 hours missed over 3 days
+    input_series:
+      - {series: 'internsearch_slo_objective_ratio{slo="schedule_coverage"}', values: "0.9x20"}
+      - {series: 'internsearch_slo_good_events{slo="schedule_coverage",window="6h"}', values: "5x20"}
+      - {series: 'internsearch_slo_valid_events{slo="schedule_coverage",window="6h"}', values: "6x20"}
+      - {series: 'internsearch_slo_good_events{slo="schedule_coverage",window="3d"}', values: "64x20"}
+      - {series: 'internsearch_slo_valid_events{slo="schedule_coverage",window="3d"}', values: "72x20"}
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: SLOSlowBurn
+        exp_alerts:
+          - exp_labels: {severity: slow, slo: schedule_coverage, window: 3d}
+            exp_annotations:
+              summary: "schedule_coverage will miss its 30-day target at this rate: 1.1x burn over 3 days"
+              action: "Look into it in the next day or two."
+
+  - name: one failed run is ignored, a second one alerts
+    input_series:
+      - {series: 'internsearch_slo_objective_ratio{slo="run_success"}', values: "0.98x40"}
+      - {series: 'internsearch_slo_good_events{slo="run_success",window="1h"}', values: "0x40"}
+      - {series: 'internsearch_slo_valid_events{slo="run_success",window="1h"}', values: "1x40"}
+      - {series: 'internsearch_slo_good_events{slo="run_success",window="6h"}', values: "5x12 4x20"}
+      - {series: 'internsearch_slo_valid_events{slo="run_success",window="6h"}', values: "6x40"}
+    alert_rule_test:
+      - {eval_time: 1h, alertname: SLOFastBurn, exp_alerts: []}
+      - eval_time: 2h
+        alertname: SLOFastBurn
+        exp_alerts:
+          - exp_labels: {severity: fast, slo: run_success, window: 6h}
+            exp_annotations:
+              summary: "run_success is spending its error budget 16.7x too fast (last 6 hours)"
+              action: "Check now: https://github.com/jordecoder/internsearch/actions/workflows/job-monitor.yml"
+
+  - name: no runs at all is no data for run success, not a failure
+    input_series:
+      - {series: 'internsearch_slo_objective_ratio{slo="run_success"}', values: "0.98x20"}
+      - {series: 'internsearch_slo_good_events{slo="run_success",window="1h"}', values: "0x20"}
+      - {series: 'internsearch_slo_valid_events{slo="run_success",window="1h"}', values: "0x20"}
+      - {series: 'internsearch_slo_good_events{slo="run_success",window="6h"}', values: "0x20"}
+      - {series: 'internsearch_slo_valid_events{slo="run_success",window="6h"}', values: "0x20"}
+    alert_rule_test:
+      - {eval_time: 1h, alertname: SLOFastBurn, exp_alerts: []}
+
+  - name: missing metrics raise their own alert
+    input_series:
+      - {series: 'internsearch_slo_valid_events{slo="data_freshness",window="30d"}', values: "1x6 stale"}
+    alert_rule_test:
+      - {eval_time: 30m, alertname: SLOMonitoringBlind, exp_alerts: []}
+      - eval_time: 1h
+        alertname: SLOMonitoringBlind
+        exp_alerts:
+          - exp_labels: {severity: fast, slo: data_freshness, window: 30d}
+            exp_annotations:
+              summary: "The SLO exporter has no current data, so SLO alerts can't fire"
+              action: "Run: docker compose logs exporter"

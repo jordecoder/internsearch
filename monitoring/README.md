@@ -7,7 +7,8 @@ everything in it is free.
 | Part | What it does |
 |---|---|
 | `exporter/` | Reads runs, publishes and deployments from GitHub and turns them into SLO metrics |
-| `prometheus/` | Stores the metrics |
+| `prometheus/` | Stores the metrics and checks the alert rules |
+| `alertmanager/` | Sends alerts to Telegram |
 | `grafana/` | The dashboard, loaded from files |
 | `baseline/` | Run and publish history from June to December 2026, as CSV |
 
@@ -23,6 +24,21 @@ Then open <http://localhost:3000>. The graphs start in June 2026.
 
 No GitHub token is needed because the repo is public. If you do want to use one,
 put `GITHUB_TOKEN=...` in `monitoring/.env`, which git ignores.
+
+## Get alerts on Telegram
+
+1. Copy `.env.example` to `.env` in this folder.
+2. Fill in the bot token and chat ID that the job monitor already uses.
+3. Start the stack again with `docker compose up -d`.
+
+To send yourself a test message, which arrives after about a minute:
+
+```bash
+docker compose exec alertmanager amtool --alertmanager.url=http://localhost:9093 alert add TestAlert --annotation=summary="Test message" --annotation=action="Nothing to do."
+```
+
+Alerts only work while this computer is on. The rules and windows are explained in
+[docs/slo.md](../docs/slo.md#alerts).
 
 ## After your computer was off
 
@@ -53,4 +69,8 @@ docker compose up -d
 
 ```bash
 python -m pytest exporter/tests
+```
+
+```bash
+docker compose exec -w /etc/prometheus prometheus promtool test rules rules_test.yml
 ```

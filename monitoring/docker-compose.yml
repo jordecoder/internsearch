@@ -48,6 +48,23 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Sends alerts to Telegram. Starts only when .env is set up, see README.md.
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    profiles: [alerts]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+      - alertmanager:/alertmanager
+    secrets:
+      - telegram_bot_token
+      - telegram_chat_id
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:13.4.1
     environment:
@@ -66,3 +83,10 @@ services:
 volumes:
   history:
   prometheus:
+  alertmanager:
+
+secrets:
+  telegram_bot_token:
+    environment: TELEGRAM_BOT_TOKEN
+  telegram_chat_id:
+    environment: TELEGRAM_CHAT_ID
