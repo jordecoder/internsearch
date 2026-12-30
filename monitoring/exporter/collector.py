@@ -18,7 +18,7 @@ from slo import HOUR, iso, ts
 REPO = "jordecoder/internsearch"
 MONITOR = "job-monitor.yml"
 PAGES = "303604082"  # GitHub's built-in "pages-build-deployment" workflow in this repo
-TIMER_TITLE = "Timed run"  # run-name in job-monitor.yml for runs started by the outside timer
+TIMER_TITLE = "Timed run"  # run-name in job-monitor.yml for runs started by timer.yml
 BOT = "github-actions[bot]"
 BASELINE_END = ts("2026-12-30T07:17:00Z")
 OVERLAP = 24 * HOUR  # re-read the last day so runs that were in progress get completed

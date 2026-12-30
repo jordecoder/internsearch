@@ -64,6 +64,12 @@ def test_timer_runs_are_told_apart_from_manual_ones():
     assert (h["runs"]["1"]["event"], h["runs"]["2"]["event"]) == ("timer", "workflow_dispatch")
 
 
+def test_timer_starts_the_job_the_way_the_exporter_expects():
+    timer = (collector.Path(__file__).resolve().parents[3] / ".github/workflows/timer.yml").read_text(encoding="utf-8")
+    assert "inputs[from_timer]=true" in timer
+    assert "inputs[send_status_messages]=false" in timer  # or Telegram gets two messages an hour
+
+
 def test_timer_title_matches_the_workflow():
     workflow = (collector.Path(__file__).resolve().parents[3] / ".github/workflows/job-monitor.yml").read_text(encoding="utf-8")
     assert f"run-name: ${{{{ inputs.from_timer && '{collector.TIMER_TITLE}' ||" in workflow

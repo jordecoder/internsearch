@@ -43,7 +43,7 @@ All three SLOs use a rolling 30-day window. All times are UTC.
 - A slot that never ran is a failure, even though GitHub keeps no record of it.
 - Slots follow the cron that was live at the time: every 3 hours until
   2026-11-07 08:44, then hourly at minute 17.
-- An automatic run is one started by GitHub's cron or by the outside timer, whose
+- An automatic run is one started by GitHub's cron or by the hourly timer, whose
   runs are titled "Timed run". Runs started by a person or by the ReadyTalent
   extension do not count.
 - GitHub does not report which slot a delayed run belonged to. A run is credited
@@ -138,9 +138,19 @@ The rules were replayed over the backfilled data:
 Prometheus evaluates the alerts and reads GitHub's API, so they don't depend on
 GitHub's scheduler. They do need the computer running them to be on.
 
-A dead man's switch covers the rest: the workflow pings an outside service after
-each publish, and that service sends an alert when no ping arrives for 3 hours. See
-[monitoring/README.md](../monitoring/README.md#dead-mans-switch).
+A **dead man's switch** raises an alert when an expected signal stops, and it works
+while that computer is off. `timer.yml` does this without any outside service:
+
+- **The timer watches the data.** Every hour it reads the live dashboard's data and
+  sends a Telegram alert once it is 3 hours old. It runs on a wait timer, not on
+  GitHub's scheduler.
+- **GitHub's scheduler watches the timer.** If the timer stops, its cron backup gets
+  through, restarts it and says so on Telegram.
+- **Prometheus watches both** while the computer is on.
+
+What this can't catch is GitHub Actions being down completely while the computer is
+off. Only a service outside GitHub could. The cron backup can also take several
+hours to start, so a stopped timer may go unnoticed for that long.
 
 ## When the budget is spent
 

@@ -1,0 +1,87 @@
+name: Hourly timer
+
+# Starts the job monitor every hour, because GitHub's cron starts only a few runs a
+# day. The hourly-timer environment has a wait timer of 55 minutes. After the wait,
+# this run starts the job monitor, checks the live data and starts the next timer.
+# Setup: monitoring/README.md
+
+permissions:
+  actions: write
+
+# One timer at a time. The next one waits here until this one is done.
+concurrency:
+  group: hourly-timer
+  cancel-in-progress: false
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Backup. While the timer works, this run is replaced before it can start. It
+    # only gets through when the timer has stopped, and then it becomes the timer.
+    - cron: "41 */3 * * *"
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    environment: hourly-timer
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WORKFLOWS: repos/${{ github.repository }}/actions/workflows
+
+    steps:
+      - name: Check that the wait happened
+        id: wait
+        run: |
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.run_started_at | fromdateiso8601')
+          waited=$(( ($(date +%s) - started) / 60 ))
+          echo "Waited $waited minutes."
+          if [ "$waited" -lt 45 ]; then
+            echo "::error::The hourly-timer environment has no wait timer. Stopping here, so this can't loop without a pause. See monitoring/README.md."
+            exit 1
+          fi
+
+      - name: Start the job monitor
+        if: ${{ !cancelled() && steps.wait.outcome == 'success' }}
+        run: |
+          for try in 1 2 3; do
+            gh api -X POST "$WORKFLOWS/job-monitor.yml/dispatches" -f ref="$GITHUB_REF_NAME" \
+              -f "inputs[from_timer]=true" -f "inputs[send_status_messages]=false" && exit 0
+            sleep $((try * 10))
+          done
+          exit 1
+
+      - name: Send a Telegram alert if something is wrong
+        if: ${{ !cancelled() && steps.wait.outcome == 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          send() {
+            curl -fsS -m 20 --retry 3 -o /dev/null "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+              --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$1"
+          }
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            send "InternSearch: the hourly timer had stopped. The backup has restarted it."
+          fi
+          exported=$(curl -fsS -m 20 --retry 3 "https://$GITHUB_REPOSITORY_OWNER.github.io/${GITHUB_REPOSITORY#*/}/jobs.json" | jq -er .exported_at) || exported=""
+          if [ -z "$exported" ]; then
+            send "ALERT: InternSearch's live data can't be read. Check https://$GITHUB_REPOSITORY_OWNER.github.io/${GITHUB_REPOSITORY#*/}/"
+            exit 1
+          fi
+          age=$(( ($(date +%s) - $(date -d "$exported" +%s)) / 60 ))
+          echo "The live data is $age minutes old."
+          # Alert once when the data passes 3 hours, then once a day while it stays old.
+          if [ "$age" -ge 180 ] && [ $(( (age - 180) / 60 % 24 )) -eq 0 ]; then
+            send "ALERT: InternSearch data is $((age / 60)) hours old. The hourly job runs, but nothing new is being published. Check https://github.com/$GITHUB_REPOSITORY/actions/workflows/job-monitor.yml"
+          fi
+
+      # Last, and even if a step above failed, so the timer keeps going.
+      - name: Start the next timer
+        if: ${{ !cancelled() && steps.wait.outcome == 'success' }}
+        run: |
+          for try in 1 2 3; do
+            gh api -X POST "$WORKFLOWS/timer.yml/dispatches" -f ref="$GITHUB_REF_NAME" && exit 0
+            sleep $((try * 10))
+          done
+          exit 1

@@ -40,47 +40,27 @@ docker compose exec alertmanager amtool --alertmanager.url=http://localhost:9093
 Alerts only work while this computer is on. The rules and windows are explained in
 [docs/slo.md](../docs/slo.md#alerts).
 
-## Outside timer
+## Hourly timer
 
 GitHub's own cron starts only about 3 of 24 runs a day, so
-[cron-job.org](https://cron-job.org) (free) starts the job every hour instead.
-GitHub's cron stays on as a backup. The workflow on `main` must have the
-`from_timer` input before this works.
+`.github/workflows/timer.yml` starts the job every hour instead. It waits 55
+minutes, starts the job, checks the live data and starts itself again. Waiting uses
+no runner time. GitHub's cron stays on as a backup.
 
-1. On GitHub, create a **fine-grained personal access token** for this repository
-   only, with one permission: **Actions, read and write**. It can start and stop
-   workflows but can't change code. Note its expiry date.
-2. On cron-job.org, create a job:
-   - **URL:** `https://api.github.com/repos/jordecoder/internsearch/actions/workflows/job-monitor.yml/dispatches`
-   - **Schedule:** every hour at minute 47, half an hour away from GitHub's cron
-   - **Method:** POST
-   - **Headers:** `Authorization: Bearer <token>` and
-     `Accept: application/vnd.github+json`
-   - **Body:**
+To set it up:
 
-     ```json
-     {"ref": "main", "inputs": {"from_timer": "true", "send_status_messages": "false"}}
-     ```
+1. In the repo, open **Settings > Environments** and create an environment named
+   `hourly-timer`.
+2. Tick **Wait timer**, enter `55` and save.
+3. Open **Actions > Hourly timer** and click **Run workflow**. It keeps itself going
+   from there.
 
-3. Run it once. A run titled "Timed run" should appear in the Actions tab.
+To stop it, disable the workflow in the Actions tab. If the wait timer is missing,
+the workflow fails on purpose instead of looping without a pause.
 
-`send_status_messages` must be `"false"`, or Telegram gets a start and a finish
-message every hour.
-
-## Dead man's switch
-
-A dead man's switch sends an alert when an expected signal stops. The alerts above
-need this computer to be on. This one doesn't, and it doesn't rely on GitHub's
-scheduler either.
-
-1. On [Healthchecks.io](https://healthchecks.io) (free), create a check with a
-   **period of 1 hour** and a **grace time of 2 hours**. It then alerts after 3
-   hours without a publish.
-2. Connect Telegram under its integrations.
-3. Add the check's ping URL as a repository secret named `HEALTHCHECKS_URL`.
-
-The workflow pings it only after the data was really published. Until the secret
-exists, that step does nothing.
+It also sends a Telegram alert when the live data is 3 hours old, so you hear about
+problems while your computer is off. What it can and can't catch is in
+[docs/slo.md](../docs/slo.md#what-the-alerts-depend-on).
 
 ## After your computer was off
 
