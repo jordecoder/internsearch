@@ -14,9 +14,9 @@ OBJECTIVES = {"run_success": 0.98, "schedule_coverage": 0.90, "data_freshness": 
 HOUR = 3600
 WINDOWS = {"1h": HOUR, "6h": 6 * HOUR, "3d": 72 * HOUR, "30d": 720 * HOUR}
 FRESH_LIMIT = 2 * HOUR
-# "schedule" is GitHub's cron. "repository_dispatch" is reserved for an external
-# scheduler. Manual and extension runs use workflow_dispatch and don't count.
-AUTOMATIC_EVENTS = {"schedule", "repository_dispatch"}
+# "schedule" is GitHub's cron and "timer" is the outside timer (see collector.py).
+# Runs started by a person or by the ReadyTalent extension don't count.
+AUTOMATIC_EVENTS = {"schedule", "timer"}
 
 
 def ts(iso: str) -> float:

@@ -50,7 +50,7 @@ def test_two_runs_in_one_slot_cover_one_slot():
     assert t.window("schedule_coverage", "1h", T0 + HOUR) == (1, 1)
 
 
-@pytest.mark.parametrize("event,covered", [("schedule", 1), ("repository_dispatch", 1), ("workflow_dispatch", 0)])
+@pytest.mark.parametrize("event,covered", [("schedule", 1), ("timer", 1), ("workflow_dispatch", 0)])
 def test_only_automatic_runs_count_for_coverage(event, covered):
     t = Timeline([run(T0 + 60, event=event)], [], T0 + HOUR)
     assert t.window("schedule_coverage", "1h", T0 + HOUR) == (covered, 1)

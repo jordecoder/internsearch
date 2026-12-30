@@ -1,5 +1,8 @@
 name: Singapore Internship Job Monitor
 
+# The SLO exporter recognises runs started by the outside timer by this title.
+run-name: ${{ inputs.from_timer && 'Timed run' || 'Singapore Internship Job Monitor' }}
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -16,6 +19,8 @@ on:
     # when busy, and :00 is its busiest minute. Each run also refreshes the
     # dashboard, and the daily manual links go out on the first run after
     # 20:00 SGT.
+    # GitHub starts only a few of these a day, so an outside timer also starts
+    # this workflow every hour (monitoring/README.md). This cron is the backup.
     - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
@@ -29,6 +34,11 @@ on:
         required: false
         default: true
         type: boolean
+      from_timer:
+        description: "Set only by the outside timer: counts the run towards schedule coverage"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   monitor:
@@ -36,6 +46,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The newest commit, not the one from when this run was queued. Otherwise a
+          # run that waited for another one can't publish: both changed jobs.json.
+          ref: ${{ github.ref_name }}
 
       - uses: actions/setup-python@v5
         with:
@@ -129,6 +143,20 @@ jobs:
           # The ReadyTalent extension may have committed since checkout.
           git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
           git push
+
+      # Dead man's switch: an outside service sends an alert when this ping stops.
+      # Export and publish may fail without failing the run, so check both.
+      - name: Report the publish to the dead man's switch
+        if: ${{ steps.export.outcome == 'success' && steps.publish.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          HEALTHCHECKS_URL: ${{ secrets.HEALTHCHECKS_URL }}
+        run: |
+          if [ -z "$HEALTHCHECKS_URL" ]; then
+            echo "HEALTHCHECKS_URL is not set, skipping."
+            exit 0
+          fi
+          curl -fsS -m 10 --retry 3 -o /dev/null "$HEALTHCHECKS_URL"
 
       - name: Handle Telegram commands after run
         id: telegram_commands_after
